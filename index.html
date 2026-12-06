@@ -4,14 +4,14 @@
 <style>
 body{margin:0;background:#0b1220;color:#f4f7fb;font:15px system-ui;padding:16px}main{max-width:720px;margin:auto}section{background:#151f30;border:1px solid #29364a;border-radius:14px;padding:14px;margin:12px 0}h1{font-size:22px}video{width:100%;background:#000;border-radius:10px}button{padding:10px 14px;border:0;border-radius:9px;background:#65d6c4;font-weight:bold;margin:5px 4px 5px 0}button.alt{background:#29364a;color:white}label{display:block;color:#aab8ca;margin:12px 0 5px}input,select{width:100%;padding:9px;background:#0b1220;color:white;border:1px solid #39465b;border-radius:8px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.metric{background:#0b1220;padding:10px;border-radius:9px}.metric small{display:block;color:#aab8ca}.metric b{font-size:20px}canvas{width:100%;background:#0b1220;border-radius:8px}.note{font-size:12px;color:#aab8ca;line-height:1.5}.warn{color:#ffd27a}
 </style>
-<main><h1>Spektrum – Light Analyzer</h1><p class="note">Prototyp 0.4 · zmrazení odečtu a živý náhled</p>
+<main><h1>Spektrum – Light Analyzer</h1><p class="note">Prototyp 0.5 · odhad spektra 380–780 nm</p>
 <section><h2>Fotoaparát</h2><video id="v" autoplay playsinline muted></video><p><button id="on">Spustit kameru</button><button class="alt" id="off">Vypnout</button><button class="alt" id="read">Odečíst</button></p><p id="status" class="note">Povol přístup ke kameře. Vyžaduje HTTPS nebo localhost.</p></section>
 <section><h2>Výsledky</h2><div class="grid">
 <div class="metric"><small>Jas relativně</small><b id="bright">—</b></div><div class="metric"><small>Odhad CCT*</small><b id="cct">—</b></div>
 <div class="metric"><small>RGB</small><b id="rgb">—</b></div><div class="metric"><small>HEX</small><b id="hex">—</b></div>
 <div class="metric"><small>HSV</small><b id="hsv">—</b></div><div class="metric"><small>Lux po kalibraci</small><b id="lux">—</b></div></div><div id="swatch" style="height:35px;margin-top:10px;border-radius:8px"></div>
 <p class="note warn">* CCT je pouze orientační odhad. RGB kamera neměří skutečné spektrum ani přesné luxy.</p></section>
-<section><h2>Kanály RGB</h2><canvas id="chart" width="600" height="160"></canvas><p class="note">Graf zobrazuje obrazové kanály R/G/B, nikoli spektrální výkon podle vlnové délky 380–780 nm.</p></section>
+<section><h2>Odhadované viditelné spektrum 380–780 nm</h2><canvas id="chart" width="700" height="260"></canvas><p class="note warn">Modelový odhad odvozený z RGB obrazu – není to skutečně změřené spektrum. Jedna RGB fotografie nedokáže určit jednoznačné spektrální rozložení světla. Křivka slouží pouze k orientačnímu vizuálnímu porovnání za stejných podmínek.</p></section>
 <section><h2>Ruční nastavení kamery</h2>
 <label>Kompenzace expozice: <span id="evv">0</span></label><input id="ev" type="range" min="-2" max="2" step=".1" value="0">
 <label>ISO (pokud podporováno)</label><select id="iso"><option value="">Automaticky / nepodporováno</option></select>
@@ -31,7 +31,47 @@ function fill(id,a){if(!Array.isArray(a))return;$(id).innerHTML='<option value="
 function apply(x){track?.applyConstraints({advanced:[x]}).catch(e=>$('caps').textContent='Nastavení nepodporováno: '+e.message)}
 function hsv(r,g,b){r/=255;g/=255;b/=255;let M=Math.max(r,g,b),m=Math.min(r,g,b),d=M-m,h=0;if(d){if(M===r)h=60*(((g-b)/d)%6);else if(M===g)h=60*((b-r)/d+2);else h=60*((r-g)/d+4)}return[h<0?h+360:h,M?d/M*100:0,M*100]}
 function cct(r,g,b){let s=r+g+b;if(!s)return null;let x=(.4124*r+.3576*g+.1805*b)/s,y=(.2126*r+.7152*g+.0722*b)/s,n=(x-.332)/(.1858-y),k=449*n**3+3525*n**2+6823.3*n+5520.33;return Number.isFinite(k)?Math.max(1000,Math.min(40000,k)):null}
-function sample(){if(!v.videoWidth)return;c.width=100;c.height=100;cx.drawImage(v,v.videoWidth*.4,v.videoHeight*.4,v.videoWidth*.2,v.videoHeight*.2,0,0,100,100);let d=cx.getImageData(0,0,100,100).data,r=0,g=0,b=0,n=d.length/4;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2]}r=Math.round(r/n);g=Math.round(g/n);b=Math.round(b/n);let br=.2126*r+.7152*g+.0722*b,h=hsv(r,g,b),k=cct(r,g,b),hex='#'+[r,g,b].map(x=>x.toString(16).padStart(2,'0')).join('');last={r,g,b,br,k,time:new Date().toISOString()};$('bright').textContent=br.toFixed(1)+'/255';$('rgb').textContent=`${r}, ${g}, ${b}`;$('hex').textContent=hex.toUpperCase();$('hsv').textContent=`${h[0].toFixed(0)}° ${h[1].toFixed(0)}% ${h[2].toFixed(0)}%`;$('cct').textContent=k?Math.round(k)+' K*':'—';$('lux').textContent=cal?Math.round(br*cal)+' lx*':'—';$('swatch').style.background=hex;let x=$('chart').getContext('2d');x.clearRect(0,0,600,160);[['R',r,'#f55'],['G',g,'#5d8'],['B',b,'#59f']].forEach((a,i)=>{x.fillStyle=a[2];x.fillRect(15,10+i*50,a[1]/255*560,25);x.fillStyle='white';x.fillText(a[0]+' '+a[1],20,27+i*50)})}
+function sample(){if(!v.videoWidth)return;c.width=100;c.height=100;cx.drawImage(v,v.videoWidth*.4,v.videoHeight*.4,v.videoWidth*.2,v.videoHeight*.2,0,0,100,100);let d=cx.getImageData(0,0,100,100).data,r=0,g=0,b=0,n=d.length/4;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2]}r=Math.round(r/n);g=Math.round(g/n);b=Math.round(b/n);let br=.2126*r+.7152*g+.0722*b,h=hsv(r,g,b),k=cct(r,g,b),hex='#'+[r,g,b].map(x=>x.toString(16).padStart(2,'0')).join('');last={r,g,b,br,k,time:new Date().toISOString()};$('bright').textContent=br.toFixed(1)+'/255';$('rgb').textContent=`${r}, ${g}, ${b}`;$('hex').textContent=hex.toUpperCase();$('hsv').textContent=`${h[0].toFixed(0)}° ${h[1].toFixed(0)}% ${h[2].toFixed(0)}%`;$('cct').textContent=k?Math.round(k)+' K*':'—';$('lux').textContent=cal?Math.round(br*cal)+' lx*':'—';$('swatch').style.background=hex;drawSpectrum(r,g,b)}
+function drawSpectrum(r,g,b){
+ const el=$('chart'),x=el.getContext('2d'),W=el.width,H=el.height,L=48,R=14,T=16,B=38,gw=W-L-R,gh=H-T-B;
+ x.clearRect(0,0,W,H);x.fillStyle='#0b1220';x.fillRect(0,0,W,H);
+ // Barevné pozadí podle přibližné viditelné vlnové délky.
+ for(let px=0;px<gw;px++){const nm=380+px/gw*400;x.fillStyle=wavelengthColor(nm);x.globalAlpha=.22;x.fillRect(L+px,T,1,gh); }
+ x.globalAlpha=1;
+ // RGB na spektrum převádíme pouze pomocí širokých modelových pásem.
+ const rr=r/255,gg=g/255,bb=b/255;
+ const curve=[];
+ for(let i=0;i<=400;i++){
+  const nm=380+i;
+  const violet=Math.exp(-Math.pow((nm-430)/34,2));
+  const blue=Math.exp(-Math.pow((nm-465)/48,2));
+  const green=Math.exp(-Math.pow((nm-540)/62,2));
+  const red=Math.exp(-Math.pow((nm-620)/72,2));
+  const deepRed=Math.exp(-Math.pow((nm-680)/48,2));
+  let val=.62*bb*blue+.72*gg*green+.68*rr*red+.12*bb*violet+.10*rr*deepRed;
+  curve.push(val);
+ }
+ const max=Math.max(...curve,.001);
+ x.strokeStyle='#ffffff35';x.lineWidth=1;
+ for(let j=0;j<=4;j++){let y=T+gh*j/4;x.beginPath();x.moveTo(L,y);x.lineTo(W-R,y);x.stroke();x.fillStyle='#c5d0df';x.font='11px sans-serif';x.fillText(String(100-j*25),5,y+4)}
+ x.beginPath();curve.forEach((v,i)=>{let px=L+i/400*gw,py=T+gh-(v/max)*gh*.88;if(i===0)x.moveTo(px,py);else x.lineTo(px,py)});
+ x.lineWidth=2.5;x.strokeStyle='#f7f7ff';x.stroke();
+ x.lineTo(W-R,T+gh);x.lineTo(L,T+gh);x.closePath();x.fillStyle='#ffffff18';x.fill();
+ x.fillStyle='#d5dfeb';x.font='11px sans-serif';
+ [380,430,480,530,580,630,680,780].forEach(nm=>{let px=L+(nm-380)/400*gw;x.fillText(String(nm),px-10,H-20)});
+ x.fillText('Vlnová délka (nm)',W/2-48,H-4);
+}
+function wavelengthColor(w){
+ let r=0,g=0,b=0;
+ if(w<440){r=(440-w)/60;g=0;b=1}
+ else if(w<490){r=0;g=(w-440)/50;b=1}
+ else if(w<510){r=0;g=1;b=(510-w)/20}
+ else if(w<580){r=(w-510)/70;g=1;b=0}
+ else if(w<645){r=1;g=(645-w)/65;b=0}
+ else {r=1;g=0;b=0}
+ let f=w<420?.3+.7*(w-380)/40:w>700?.3+.7*(780-w)/80:1;
+ return `rgb(${Math.round(255*r*f)},${Math.round(255*g*f)},${Math.round(255*b*f)})`;
+}
 function tick(){if(!stream)return;if(live)sample();requestAnimationFrame(tick)}
 $('on').onclick=start;$('off').onclick=stop;$('read').onclick=()=>{if(live){sample();if(!last)return;live=false;$('read').textContent='Nové měření';$('status').textContent='Odečet zmrazen: '+new Date(last.time).toLocaleString()+' · obraz kamery zůstává živý.';}else{live=true;$('read').textContent='Odečíst';sample();$('status').textContent='Nové živé měření. Hodnoty se opět průběžně aktualizují.';}};
 $('ev').oninput=e=>{$('evv').textContent=e.target.value;apply({exposureCompensation:+e.target.value})};
